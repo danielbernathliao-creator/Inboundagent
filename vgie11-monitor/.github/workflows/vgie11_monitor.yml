@@ -1,0 +1,61 @@
+name: VGIE11 Monitor
+
+on:
+  # Executa todo dia 10 de cada mês às 13h UTC = 10h BRT (UTC-3)
+  schedule:
+    - cron: "0 13 10 * *"
+
+  # Permite execução manual pelo painel do GitHub Actions
+  workflow_dispatch:
+    inputs:
+      force_reprocess:
+        description: "Reprocessar mesmo sem relatório novo (true/false)"
+        required: false
+        default: "false"
+
+jobs:
+  monitor:
+    name: Monitorar e analisar VGIE11
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      # Restaura state.json de execuções anteriores via cache
+      - name: Restaurar estado anterior
+        uses: actions/cache@v4
+        with:
+          path: vgie11-monitor/state.json
+          key: vgie11-state-${{ runner.os }}
+          restore-keys: |
+            vgie11-state-
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: vgie11-monitor/requirements.txt
+
+      - name: Instalar dependências
+        run: pip install -r vgie11-monitor/requirements.txt
+
+      - name: Executar monitor VGIE11
+        working-directory: vgie11-monitor
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_DEST: ${{ secrets.EMAIL_DEST }}
+          FORCE_REPROCESS: ${{ github.event.inputs.force_reprocess || 'false' }}
+        run: python main.py
+
+      - name: Salvar log como artefato
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vgie11-monitor-log-${{ github.run_id }}
+          path: vgie11-monitor/vgie11_monitor.log
+          retention-days: 30
